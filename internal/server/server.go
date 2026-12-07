@@ -69,7 +69,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	if logger == nil {
 		logger = log.NewNopLogger()
 	}
-	warnCleartextTransport(logger, cfg)
+	warnInsecureTransport(logger, cfg)
 	conn, err := openClickHouse(ctx, cfg)
 	if err != nil {
 		return err
@@ -218,6 +218,7 @@ const migrateReadTimeout = 24 * time.Hour
 // MigrateSchema migrates the ClickHouse schema to the current version (runakefli
 // -schema.migrate). Every other runakefli instance must be stopped.
 func MigrateSchema(ctx context.Context, cfg *config.Config, logger log.Logger) error {
+	warnInsecureTransport(logger, cfg)
 	opts := cfg.CHOptions("default")
 	opts.ReadTimeout = migrateReadTimeout
 	admin, err := clickhouse.Open(opts)
