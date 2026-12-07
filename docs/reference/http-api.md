@@ -17,8 +17,9 @@ are the legacy Prometheus-compatible paths Loki also serves.
 ## Auth
 
 When `auth_enabled` is `true` (the default), every endpoint **except**
-`/ready` and `/loki/api/v1/format_query` requires the `X-Scope-OrgID`
-header. When `auth_enabled` is `false`, the header is ignored: every request
+`/ready`, `/loki/api/v1/status/buildinfo`, `/loki/api/v1/format_query`,
+`/metrics` and `/debug/*` requires the `X-Scope-OrgID` header. When
+`auth_enabled` is `false`, the header is ignored: every request
 runs as tenant `fake`, as in Loki, so a client cannot select a tenant.
 
 ## Push
@@ -92,6 +93,6 @@ Present only when `ruler_storage` is configured.
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
 | `GET` | `/ready` | **no** | Health check. Returns `ready\n` with HTTP 200. |
-| `GET` | `/loki/api/v1/status/buildinfo` | yes | Build information (version, revision, branch, build date, Go version). |
+| `GET` | `/loki/api/v1/status/buildinfo` | **no** | Build information (version, revision, branch, build date, Go version). |
 | `GET`, `POST` | `/loki/api/v1/format_query` | **no** | Validate / format a LogQL query. Registered without the tenant wrapper, so no `X-Scope-OrgID` is required. |
 | `GET` | `/debug/runakefli/tiera_leaves` | no | Debug: list Tier A push-down leaves. Development-only; not a stable API. |
