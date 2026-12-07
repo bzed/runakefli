@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/grafana/loki/v3/pkg/validation"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,4 +68,55 @@ func TestAPI_LabelValuesByNameAndBadQueries(t *testing.T) {
 	badMatch := url.Values{"match": {"{bad"}}
 	code, _ = do(t, http.MethodGet, srv.URL+"/loki/api/v1/series?"+q.Encode()+"&"+badMatch.Encode(), "t1", "")
 	require.Equal(t, http.StatusBadRequest, code)
+}
+
+// TestAPI_MetadataRejectsOverLongRange checks that the metadata endpoints and
+// patterns run through the querier layer's time-range limits: a range longer
+// than max_query_length (Loki's default 721h) is rejected with 400 and Loki's
+// message. index/volume keeps Loki's behaviour of no range check there: the
+// same range answers 200.
+func TestAPI_MetadataRejectsOverLongRange(t *testing.T) {
+	srv := newServer(t, true)
+	now := time.Now()
+	start := strconv.FormatInt(now.Add(-800*time.Hour).UnixNano(), 10)
+	end := strconv.FormatInt(now.UnixNano(), 10)
+	for _, tc := range []struct {
+		path string
+		v    url.Values
+	}{
+		{"/loki/api/v1/labels", url.Values{"start": {start}, "end": {end}}},
+		{"/loki/api/v1/label/app/values", url.Values{"start": {start}, "end": {end}}},
+		{"/loki/api/v1/series", url.Values{"match": {`{app="a"}`}, "start": {start}, "end": {end}}},
+		{"/loki/api/v1/index/stats", url.Values{"query": {`{app="a"}`}, "start": {start}, "end": {end}}},
+		{"/loki/api/v1/detected_labels", url.Values{"query": {`{app="a"}`}, "start": {start}, "end": {end}}},
+		{"/loki/api/v1/patterns", url.Values{"query": {`{app="a"}`}, "start": {start}, "end": {end}}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			code, body := do(t, http.MethodGet, srv.URL+tc.path+"?"+tc.v.Encode(), "t1", "")
+			require.Equal(t, http.StatusBadRequest, code, body)
+			require.Contains(t, body, "the query time range exceeds the limit")
+		})
+	}
+	// Loki applies no range check to index/volume: the same range answers 200.
+	code, body := do(t, http.MethodGet, srv.URL+"/loki/api/v1/index/volume?"+url.Values{
+		"query": {`{app="a"}`}, "start": {start}, "end": {end},
+	}.Encode(), "t1", "")
+	require.Equal(t, http.StatusOK, code, body)
+}
+
+// TestAPI_PatternsMatcherCap checks that patterns run through the querier
+// layer's matcher cap: a selector with more matchers than
+// max_streams_matchers_per_query is rejected with Loki's message.
+func TestAPI_PatternsMatcherCap(t *testing.T) {
+	srv, _ := newServerConnWithLimits(t, true, func(l *validation.Limits) {
+		l.MaxStreamsMatchersPerQuery = 1
+	})
+	now := time.Now()
+	code, body := do(t, http.MethodGet, srv.URL+"/loki/api/v1/patterns?"+url.Values{
+		"query": {`{app="a",env="b"}`},
+		"start": {strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10)},
+		"end":   {strconv.FormatInt(now.UnixNano(), 10)},
+	}.Encode(), "t1", "")
+	require.Equal(t, http.StatusBadRequest, code, body)
+	require.Contains(t, body, "max streams matchers per query exceeded")
 }

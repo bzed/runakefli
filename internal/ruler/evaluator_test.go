@@ -18,6 +18,7 @@ import (
 	"github.com/bzed/runakefli/internal/api"
 	"github.com/bzed/runakefli/internal/chstore"
 	"github.com/bzed/runakefli/internal/chstore/chtest"
+	"github.com/bzed/runakefli/internal/querylimits"
 	"github.com/bzed/runakefli/internal/ruler"
 )
 
@@ -72,4 +73,22 @@ func TestEvaluator_ParseError(t *testing.T) {
 	ev := &ruler.Evaluator{Engine: engine(t, conn)}
 	_, err := ev.Eval(user.InjectOrgID(context.Background(), "t1"), `sum(`, time.Now())
 	require.Error(t, err)
+}
+
+// TestEvaluator_MatcherCapFromQuerierLimits checks that stored rules run
+// through the querier layer: a selector with more matchers than
+// max_streams_matchers_per_query is rejected with Loki's message. In Loki the
+// ruler's engine reads through SingleTenantQuerier.SelectSamples, which
+// applies the cap; runakefli's engine reads through querylimits.Querier.
+// No t.Parallel(): the ruler keeps its state in package variables.
+func TestEvaluator_MatcherCapFromQuerierLimits(t *testing.T) {
+	conn, _ := chtest.New(t)
+	var l validation.Limits
+	l.RegisterFlags(flag.NewFlagSet("limits", flag.PanicOnError))
+	l.MaxStreamsMatchersPerQuery = 2
+	o, err := validation.NewOverrides(l, nil)
+	require.NoError(t, err)
+	ev := &ruler.Evaluator{Engine: api.NewPlainQuerier(logql.NewEngine(logql.EngineOpts{}, &querylimits.Querier{Next: &chstore.Querier{Conn: conn}, Limits: o}, o, log.NewNopLogger()))}
+	_, err = ev.Eval(user.InjectOrgID(context.Background(), "t1"), `count_over_time({a="1",b="2",c="3"}[1m])`, time.Now())
+	require.ErrorContains(t, err, "max streams matchers per query exceeded")
 }

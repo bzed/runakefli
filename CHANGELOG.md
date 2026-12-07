@@ -6,6 +6,11 @@ changelog (`debian/changelog`) carries the same releases.
 
 ## [Unreleased]
 
+### Fixed
+
+- The `labels`, `label values`, `series`, `index/stats`, `detected_labels` and `patterns` endpoints now apply `query_timeout` and Loki's query time-range limits. `index/volume` now applies `query_timeout`; Loki has no range limit there.
+- Stored rules, patterns and multi-tenant queries now apply `max_streams_matchers_per_query` and `max_query_lookback` on every store read, with each tenant's own limits.
+
 ### Changed
 
 - Documentation standard: written documentation (`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, the man page, the docs site) now follows the ASD-STE100 standard (Simplified Technical English) to 80 %, and the rule is recorded in `AGENTS.md`. The pages were corrected to follow it: long sentences were split, verb tense and voice made consistent, and vague quantity words replaced with numbers or `approximately`. No content changed.

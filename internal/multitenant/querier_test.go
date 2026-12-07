@@ -24,6 +24,7 @@ import (
 	"github.com/bzed/runakefli/internal/ingest"
 	"github.com/bzed/runakefli/internal/multitenant"
 	"github.com/bzed/runakefli/internal/patterns"
+	"github.com/bzed/runakefli/internal/querylimits"
 )
 
 // newMTServer builds the API the way production server.newAPI does: when mt
@@ -63,24 +64,27 @@ func buildMTServer(t *testing.T, mt bool, per map[string]func(*validation.Limits
 	require.NoError(t, err)
 	store := &deletes.Store{Conn: conn}
 	q := &chstore.Querier{Conn: conn, Deletes: store}
+	// Wrap q exactly as newAPI does: every store read goes through the
+	// querier-layer limits.
+	limited := &querylimits.Querier{Next: q, Limits: o}
 	nop := log.NewNopLogger()
 
 	var queries api.Querier
 	var meta api.MetaQuerier
 	if mt {
-		mq := &multitenant.Querier{Next: q}
+		mq := &multitenant.Querier{Next: limited}
 		queries = api.NewPlainQuerier(logql.NewEngine(logql.EngineOpts{}, mq, o, nop))
 		meta = mq
 	} else {
-		queries = api.NewPlainQuerier(logql.NewEngine(logql.EngineOpts{}, q, o, nop))
+		queries = api.NewPlainQuerier(logql.NewEngine(logql.EngineOpts{}, limited, o, nop))
 	}
 	a := &api.API{
 		Queries:     queries,
-		Q:           q,
+		Q:           limited,
 		Meta:        meta,
 		Push:        &ingest.Handler{Writer: &chstore.Writer{Conn: conn}, Limits: o, Logger: nop},
 		Limits:      o,
-		Patterns:    &patterns.Querier{Q: q, Limits: o},
+		Patterns:    &patterns.Querier{Q: limited, Limits: o},
 		Deletes:     &deletes.Handler{Store: store, Limits: o, MaxInterval: time.Hour, CancelPeriod: time.Hour},
 		AuthEnabled: true,
 		MultiTenant: mt,

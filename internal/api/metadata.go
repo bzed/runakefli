@@ -13,6 +13,10 @@ func (a *API) labels(w http.ResponseWriter, r *http.Request) { a.label(w, r) }
 func (a *API) labelValues(w http.ResponseWriter, r *http.Request) { a.label(w, r) }
 
 func (a *API) label(w http.ResponseWriter, r *http.Request) {
+	// loghttp.ParseLabelQuery reads the range from r.Form, which the net/http
+	// server does not populate automatically; parse it first (as Loki's
+	// query-range codec does before it parses label queries).
+	_ = r.ParseForm()
 	req, err := loghttp.ParseLabelQuery(r)
 	if err != nil {
 		writeError(w, err, http.StatusBadRequest)
@@ -50,7 +54,7 @@ func (a *API) series(w http.ResponseWriter, r *http.Request) {
 }
 
 // meta returns the metadata querier: the multi-tenant querier when set, else
-// the plain single-tenant querier.
+// the single-tenant querier that applies the querier-layer limits.
 func (a *API) meta() MetaQuerier {
 	if a.Meta != nil {
 		return a.Meta
