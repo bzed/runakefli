@@ -75,6 +75,7 @@ query:
 #   compaction_interval: 10m              # how often delete requests are processed and retention is swept
 #   delete_request_cancel_period: 24h     # a delete request can be cancelled for this long
 #   delete_max_interval: 24h
+#   delete_batch_size: 70                 # how many delete requests one run applies
 
 # Bound the bytes of pushes being decoded at once. While the pushes in flight
 # hold the budget, a new push is refused with 503 before its body is read. 0

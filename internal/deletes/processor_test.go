@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"flag"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -110,6 +111,25 @@ func queryTimeLines(t *testing.T, conn driver.Conn, store *deletes.Store, q stri
 	}
 	sort.Strings(out)
 	return out
+}
+
+// seedStreamRequest writes one line for stream {app="rnN"} at
+// t0 + N minutes + 30 seconds and adds a delete request for that stream with
+// StartTime t0 + N minutes and EndTime t0 + (N+1) minutes. The line is inside
+// the request's range.
+func seedStreamRequest(t *testing.T, conn driver.Conn, store *deletes.Store, tenant string, n int) {
+	t.Helper()
+	selector := fmt.Sprintf(`{app="rn%d"}`, n)
+	w := &chstore.Writer{Conn: conn}
+	rowTime := t0.Add(time.Duration(n) * time.Minute).Add(30 * time.Second)
+	require.NoError(t, w.Write(context.Background(), tenant, []logproto.Stream{
+		{Labels: selector, Entries: []logproto.Entry{{Timestamp: rowTime, Line: fmt.Sprintf("secret %d", n)}}},
+	}))
+	start := t0.Add(time.Duration(n) * time.Minute)
+	end := t0.Add(time.Duration(n+1) * time.Minute)
+	_, err := store.Add(context.Background(), tenant, selector,
+		model.TimeFromUnixNano(start.UnixNano()), model.TimeFromUnixNano(end.UnixNano()))
+	require.NoError(t, err)
 }
 
 func TestProcessor_MatchesQueryTimeFilter(t *testing.T) {
@@ -379,4 +399,68 @@ func TestProcessor_RetriesDeletedMask(t *testing.T) {
 
 	require.NoError(t, p.ProcessDue(context.Background(), t0), "no request is due, the mask is retried")
 	require.Equal(t, uint64(1), storedRows(t, conn, "t1"))
+}
+
+func TestProcessor_BatchSize(t *testing.T) {
+	p, store, conn, _ := newProcessor(t, "filter-and-delete", 0, time.Hour, t0, t0)
+	p.BatchSize = 2
+	// Add the five requests in reverse StartTime order; the processor must sort
+	// them by StartTime and apply the earliest first.
+	for _, n := range []int{4, 3, 2, 1, 0} {
+		seedStreamRequest(t, conn, store, "t1", n)
+	}
+
+	// Pass 1 applies the two earliest StartTimes (rn0, rn1).
+	require.NoError(t, p.ProcessDue(context.Background(), t0))
+	require.Equal(t, []string{"secret 2", "secret 3", "secret 4"}, lines(t, conn, "t1"))
+
+	// Pass 2 applies the next two (rn2, rn3).
+	require.NoError(t, p.ProcessDue(context.Background(), t0))
+	require.Equal(t, []string{"secret 4"}, lines(t, conn, "t1"))
+
+	// Pass 3 applies the last one (rn4).
+	require.NoError(t, p.ProcessDue(context.Background(), t0))
+	require.Empty(t, lines(t, conn, "t1"))
+
+	reqs, err := store.Unprocessed(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, reqs, "every request is processed")
+}
+
+func TestProcessor_BatchSizeIgnoresSkipped(t *testing.T) {
+	p, store, conn, _ := newProcessor(t, "filter-and-delete", 0, time.Hour, t0, t0)
+	// t2 is filter-only: its requests are skipped and must not count against the
+	// batch. t1 is filter-and-delete.
+	p.Limits = modeLimits{"t1": "filter-and-delete", "t2": "filter-only"}
+	p.BatchSize = 1
+	// The three filter-only requests carry the earliest StartTimes.
+	for _, n := range []int{0, 1, 2} {
+		seedStreamRequest(t, conn, store, "t2", n)
+	}
+	// The filter-and-delete request carries a later StartTime.
+	seedStreamRequest(t, conn, store, "t1", 3)
+
+	require.NoError(t, p.ProcessDue(context.Background(), t0))
+
+	// The filter-and-delete request is applied in one pass even though three
+	// earlier-StartTime requests were skipped.
+	require.Empty(t, lines(t, conn, "t1"))
+	// The filter-only requests were not applied; their lines remain.
+	require.Equal(t, []string{"secret 0", "secret 1", "secret 2"}, lines(t, conn, "t2"))
+	reqs, err := store.Unprocessed(context.Background())
+	require.NoError(t, err)
+	require.Len(t, reqs, 3, "the three filter-only requests stay pending")
+}
+
+func TestProcessor_BatchSizeLogsTruncation(t *testing.T) {
+	p, store, conn, _ := newProcessor(t, "filter-and-delete", 0, time.Hour, t0, t0)
+	p.BatchSize = 2
+	var buf bytes.Buffer
+	p.Logger = log.NewLogfmtLogger(&buf)
+	for _, n := range []int{4, 3, 2, 1, 0} {
+		seedStreamRequest(t, conn, store, "t1", n)
+	}
+
+	require.NoError(t, p.ProcessDue(context.Background(), t0))
+	require.Contains(t, buf.String(), "Processing 2 of 5 delete requests. More requests will be processed in subsequent compactions")
 }

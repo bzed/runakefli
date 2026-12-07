@@ -56,6 +56,7 @@ reason. Entries are grouped by topic.
 - **Request IDs:** Rúnakefli uses 8 random hex characters; the format and the IDs differ from Loki.
 - **Rows written between delete submission and processing:** the processor re-resolves the request's selector at processing time, so rows that land inside the request's `[start, end]` window *after* the request was created are also deleted. They were not hidden by the query-time filter before they existed, so this is a (narrow, intentional) difference from "exactly the rows query-time filtering hid"; it matches Loki's compactor, which also re-reads the index when processing.
 - **Failed delete-requests fetch:** when the tenant's delete requests cannot be read, Loki's querier logs the error and serves the query unfiltered (`failed loading deletes for user`). Rúnakefli fails the request instead: a query, a pushdown or a tail poll that cannot read its delete requests never shows lines it would otherwise have hidden (its tail ends with an error; Loki keeps streaming).
+- **Delete batch counting:** Loki splits a delete request that has line filters into shards of at most `delete_max_interval` and counts the shards against `delete_batch_size`. Rúnakefli stores requests unsharded and counts the requests.
 
 ## Ruler
 

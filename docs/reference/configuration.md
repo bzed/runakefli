@@ -199,6 +199,7 @@ Settings for the background delete-processing and retention loops.
 | `compactor.retention_enabled` | bool | `true` | Run the retention sweeper (Loki's default is `false`). See [Retention](#retention). |
 | `compactor.delete_request_cancel_period` | duration | `24h` | How long a delete request waits before it is processed; it can be cancelled until then. |
 | `compactor.delete_max_interval` | duration | `24h` | Default and upper bound of a delete request's `max_interval` parameter (a larger value is rejected with 400). |
+| `compactor.delete_batch_size` | int | `70` | The maximum number of delete requests that one processor run applies. The other requests wait for the next run. |
 
 Whether delete requests are accepted at all is set by `limits_config.deletion_mode`
 (`filter-and-delete` by default). `filter-only` hides rows at query time without

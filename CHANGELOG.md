@@ -6,6 +6,10 @@ changelog (`debian/changelog`) carries the same releases.
 
 ## [Unreleased]
 
+### Added
+
+- `compactor.delete_batch_size` (Loki's key, default `70`) limits the number of delete requests that one processor run applies; the other requests wait for the next run.
+
 ### Fixed
 
 - The `labels`, `label values`, `series`, `index/stats`, `detected_labels` and `patterns` endpoints now apply `query_timeout` and Loki's query time-range limits. `index/volume` now applies `query_timeout`; Loki has no range limit there.

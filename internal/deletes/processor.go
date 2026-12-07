@@ -3,6 +3,8 @@ package deletes
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -36,7 +38,10 @@ type Processor struct {
 	Limits       deletionLimits
 	CancelPeriod time.Duration
 	Interval     time.Duration
-	Logger       log.Logger
+	// BatchSize bounds how many delete requests one ProcessDue applies (Loki's
+	// compactor.delete_batch_size). 0 or less removes the bound.
+	BatchSize int
+	Logger    log.Logger
 	// Now returns the "current time" for the cancel-period check (default time.Now).
 	Now func() time.Time
 
@@ -45,8 +50,12 @@ type Processor struct {
 	maskPending bool
 }
 
-// ProcessDue physically deletes every received request older than CancelPeriod
-// whose tenant's deletion_mode is filter-and-delete, then marks it processed.
+// ProcessDue physically deletes up to BatchSize received requests older than
+// CancelPeriod whose tenant's deletion_mode is filter-and-delete, then marks
+// them processed. It applies the requests in StartTime order, with RequestID
+// breaking ties; BatchSize 0 or less removes the bound. A request counts
+// against the batch once process is attempted for it, so a failing request
+// still uses its slot.
 // Requests of filter-only (and disabled) tenants are skipped and stay received:
 // query-time filtering keeps hiding their lines, on disk they stay. A request
 // whose mode cannot be parsed is logged and surfaced as the pass error.
@@ -61,6 +70,9 @@ func (p *Processor) ProcessDue(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// Keep the requests that are due (past the cancel period) and whose tenant
+	// uses filter-and-delete. Skipped requests do not count against the batch.
+	due := make([]deletionproto.DeleteRequest, 0, len(reqs))
 	var first error
 	for _, r := range reqs {
 		if r.CreatedAt.Time().Add(p.CancelPeriod).After(now) {
@@ -76,6 +88,31 @@ func (p *Processor) ProcessDue(ctx context.Context, now time.Time) error {
 		if !ok {
 			continue
 		}
+		due = append(due, r)
+	}
+	// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de
+	// pkg/compactor/deletion/delete_requests_manager.go
+	// (filteredSortedDeleteRequests); modifications: the sort is stable and
+	// equal StartTime values are ordered by RequestID.
+	slices.SortStableFunc(due, func(a, b deletionproto.DeleteRequest) int {
+		switch {
+		case a.StartTime < b.StartTime:
+			return -1
+		case a.StartTime > b.StartTime:
+			return 1
+		default:
+			return strings.Compare(a.RequestID, b.RequestID)
+		}
+	})
+	count := 0
+	for _, r := range due {
+		if p.BatchSize > 0 && count >= p.BatchSize {
+			if p.Logger != nil {
+				logBatchTruncation(p.Logger, count, len(due))
+			}
+			break
+		}
+		count++
 		if err := p.process(ctx, r); err != nil {
 			if p.Logger != nil {
 				level.Error(p.Logger).Log("msg", "delete request failed; will retry", "request", r.RequestID, "step", "process", "err", err) //nolint:gosec // G104: go-kit logger errors are not actionable
@@ -108,6 +145,16 @@ func (p *Processor) ProcessDue(ctx context.Context, now time.Time) error {
 		}
 	}
 	return first
+}
+
+// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de
+// pkg/compactor/deletion/delete_requests_manager.go; modifications: the logger
+// is a parameter (the Processor's Logger) instead of util_log.Logger.
+func logBatchTruncation(logger log.Logger, size, total int) {
+	if size < total {
+		msg := fmt.Sprintf("Processing %d of %d delete requests. More requests will be processed in subsequent compactions", size, total)
+		level.Info(logger).Log("msg", msg) //nolint:gosec // G104: go-kit logger errors are not actionable
+	}
 }
 
 // Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de pkg/compactor/deletion/delete_requests_manager.go; modifications:

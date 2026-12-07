@@ -117,6 +117,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			Limits:       limits,
 			CancelPeriod: cfg.Compactor.DeleteRequestCancelPeriod,
 			Interval:     cfg.Compactor.CompactionInterval,
+			BatchSize:    cfg.Compactor.DeleteBatchSize,
 			Logger:       logger,
 		}).Run(bg)
 	})
