@@ -464,3 +464,48 @@ func TestProcessor_BatchSizeLogsTruncation(t *testing.T) {
 	require.NoError(t, p.ProcessDue(context.Background(), t0))
 	require.Contains(t, buf.String(), "Processing 2 of 5 delete requests. More requests will be processed in subsequent compactions")
 }
+
+func TestProcessor_BatchSizeCountsFailedRequest(t *testing.T) {
+	conn, db := chtest.New(t)
+	p, store, _ := buildProcessor(conn, db, "filter-and-delete", 0, time.Hour, t0, t0)
+	p.BatchSize = 1
+	for _, n := range []int{0, 1} {
+		seedStreamRequest(t, conn, store, "t1", n)
+	}
+
+	// The first request (earliest StartTime) hits a transient failure. It still
+	// uses the one slot, so the second request waits for the next pass.
+	p.Conn = &failConn{Conn: conn}
+	require.Error(t, p.ProcessDue(context.Background(), t0))
+	require.Equal(t, []string{"secret 0", "secret 1"}, lines(t, conn, "t1"), "no request was applied")
+	reqs, err := store.Unprocessed(context.Background())
+	require.NoError(t, err)
+	require.Len(t, reqs, 2)
+
+	// The next pass retries the failed request; the second still waits.
+	p.Conn = conn
+	require.NoError(t, p.ProcessDue(context.Background(), t0))
+	require.Equal(t, []string{"secret 1"}, lines(t, conn, "t1"))
+}
+
+func TestProcessor_BatchSizeIgnoresRequestsInCancelPeriod(t *testing.T) {
+	conn, db := chtest.New(t)
+	p, store, _ := buildProcessor(conn, db, "filter-and-delete", time.Hour, time.Hour, t0, t0)
+	p.BatchSize = 1
+	// Two young requests (created 10 minutes ago, still inside the 1 hour cancel
+	// period) carry the earliest StartTimes. One old request carries the latest.
+	store.Now = func() time.Time { return t0.Add(-10 * time.Minute) }
+	for _, n := range []int{0, 1} {
+		seedStreamRequest(t, conn, store, "t1", n)
+	}
+	store.Now = func() time.Time { return t0.Add(-2 * time.Hour) }
+	seedStreamRequest(t, conn, store, "t1", 2)
+
+	require.NoError(t, p.ProcessDue(context.Background(), t0))
+
+	// The old request is applied although two earlier requests are not due.
+	require.Equal(t, []string{"secret 0", "secret 1"}, lines(t, conn, "t1"))
+	reqs, err := store.Unprocessed(context.Background())
+	require.NoError(t, err)
+	require.Len(t, reqs, 2, "the requests inside the cancel period stay pending")
+}
