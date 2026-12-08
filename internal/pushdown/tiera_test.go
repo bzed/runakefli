@@ -196,6 +196,70 @@ func mustRangeAgg(t *testing.T, q string) *syntax.RangeAggregationExpr {
 	return ra
 }
 
+// The Tier A leaf applies the same querier-layer admission as the store
+// querier: a selector over the matcher cap fails the query with Loki's error,
+// instead of falling back to Tier B.
+func TestTierA_AdmissionMatcherCap(t *testing.T) {
+	conn, _ := chtest.New(t)
+	var l validation.Limits
+	l.RegisterFlags(flag.NewFlagSet("t", flag.PanicOnError))
+	l.MaxStreamsMatchersPerQuery = 1
+	overrides, err := validation.NewOverrides(l, nil)
+	require.NoError(t, err)
+	base := time.Now().UTC().Truncate(time.Hour).Add(-30 * time.Minute)
+	q := `count_over_time({app="a",env="b"}[1m])`
+	p, err := logql.NewLiteralParams(q, base, base.Add(time.Minute), 15*time.Second, 0, logproto.FORWARD, 0, nil, nil)
+	require.NoError(t, err)
+	ctx := user.InjectOrgID(context.Background(), "t1")
+	a := &TierA{Conn: conn, Limits: overrides, Admission: overrides}
+	_, err = a.Exec(ctx, mustRangeAgg(t, q), p)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "max streams matchers per query exceeded")
+	require.NotErrorIs(t, err, ErrFallback, "the matcher cap is a query error, not a fallback")
+}
+
+// A leaf whose range exceeds the tenant's max_query_lookback falls back to
+// Tier B, where the querier clamps the range exactly as Loki does.
+func TestTierA_AdmissionLookbackFallsBack(t *testing.T) {
+	conn, _ := chtest.New(t)
+	var l validation.Limits
+	l.RegisterFlags(flag.NewFlagSet("t", flag.PanicOnError))
+	l.MaxQueryLookback = model.Duration(time.Hour)
+	overrides, err := validation.NewOverrides(l, nil)
+	require.NoError(t, err)
+	now := time.Now()
+	q := `count_over_time({app="a"}[1m])`
+	p, err := logql.NewLiteralParams(q, now.Add(-3*time.Hour), now, 15*time.Second, 0, logproto.FORWARD, 0, nil, nil)
+	require.NoError(t, err)
+	ctx := user.InjectOrgID(context.Background(), "t1")
+	a := &TierA{Conn: conn, Limits: overrides, Admission: overrides}
+	_, err = a.Exec(ctx, mustRangeAgg(t, q), p)
+	require.ErrorIs(t, err, ErrFallback)
+}
+
+// A metric query over 720h with a 1d window passes the admission of this layer
+// (it has no max_query_length check of its own; the query frontend applies
+// that), and the leaf runs on Tier A.
+func TestTierA_AdmissionInLimit(t *testing.T) {
+	conn, _ := chtest.New(t)
+	var l validation.Limits
+	l.RegisterFlags(flag.NewFlagSet("t", flag.PanicOnError))
+	overrides, err := validation.NewOverrides(l, nil)
+	require.NoError(t, err)
+	now := time.Now()
+	q := `rate({app="a"}[1d])`
+	p, err := logql.NewLiteralParams(q, now.Add(-720*time.Hour), now, time.Hour, 0, logproto.FORWARD, 0, nil, nil)
+	require.NoError(t, err)
+	ctx := user.InjectOrgID(context.Background(), "t1")
+	a := &TierA{Conn: conn, Limits: overrides, Admission: overrides}
+	b := logql.NewEngine(logql.EngineOpts{}, &chstore.Querier{Conn: conn}, overrides, nopLogger{})
+	e := &Engine{Mode: ModeOn, TierB: b, TierA: a, Limits: overrides, Logger: nopLogger{}}
+	before := TierALeaves.Load()
+	_, err = e.Query(ctx, p).Exec(ctx)
+	require.NoError(t, err)
+	require.Equal(t, before+1, TierALeaves.Load(), "the in-limit leaf ran on Tier A")
+}
+
 // An instant query has step 0: Tier A must evaluate exactly once at start
 // (it used to loop forever, since t never advanced past end).
 func TestTierA_InstantQuery(t *testing.T) {
@@ -465,5 +529,52 @@ func requireMatrixClose(t *testing.T, want, got any, msg string) {
 			require.Equal(t, w[i].Floats[j].T, g[i].Floats[j].T, msg)
 			require.InEpsilon(t, w[i].Floats[j].F, g[i].Floats[j].F, 1e-9, msg)
 		}
+	}
+}
+
+// admitCase runs the Tier A admission on query q over [now+startOff, now] with
+// max_query_lookback of 1h. It does not need ClickHouse: admit only reads the
+// limits.
+func admitCase(t *testing.T, q string, startOff time.Duration) error {
+	t.Helper()
+	var l validation.Limits
+	l.RegisterFlags(flag.NewFlagSet("t", flag.PanicOnError))
+	l.MaxQueryLookback = model.Duration(time.Hour)
+	overrides, err := validation.NewOverrides(l, nil)
+	require.NoError(t, err)
+	now := time.Now()
+	p, err := logql.NewLiteralParams(q, now.Add(startOff), now, 15*time.Second, 0, logproto.FORWARD, 0, nil, nil)
+	require.NoError(t, err)
+	leaf, err := syntax.ParseSampleExpr(q)
+	require.NoError(t, err)
+	a := &TierA{Limits: overrides, Admission: overrides}
+	return a.admit(user.InjectOrgID(context.Background(), "t1"), leaf, p)
+}
+
+// The engine reads [start - interval - offset, end - offset], so a query whose
+// start is inside the lookback still reads before it when the window or the
+// offset reaches back far enough. Such a leaf falls back to Tier B.
+func TestTierA_AdmissionReadStartBoundary(t *testing.T) {
+	inside := -time.Hour + 30*time.Second // start is 30s inside the 1h lookback
+	for name, tc := range map[string]struct {
+		q        string
+		fallback bool
+	}{
+		"window reaches past the lookback":       {`count_over_time({app="a"}[1m])`, true},
+		"window stays inside the lookback":       {`count_over_time({app="a"}[10s])`, false},
+		"offset reaches past the lookback":       {`count_over_time({app="a"}[10s] offset 1m)`, true},
+		"sum-wrapped window reaches past":        {`sum(count_over_time({app="a"}[1m]))`, true},
+		"sum-wrapped window stays inside":        {`sum by (app) (count_over_time({app="a"}[10s]))`, false},
+		"sum-wrapped offset reaches past":        {`sum(count_over_time({app="a"}[10s] offset 1m))`, true},
+		"small offset stays inside the lookback": {`count_over_time({app="a"}[10s] offset 5s)`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := admitCase(t, tc.q, inside)
+			if tc.fallback {
+				require.ErrorIs(t, err, ErrFallback)
+			} else {
+				require.NoError(t, err)
+			}
+		})
 	}
 }

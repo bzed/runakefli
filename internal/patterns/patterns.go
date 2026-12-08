@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/go-kit/log"
 	"github.com/go-kit/log/level"
@@ -21,22 +22,35 @@ import (
 	"github.com/grafana/loki/v3/pkg/pattern"
 	"github.com/grafana/loki/v3/pkg/pattern/drain"
 	"github.com/grafana/loki/v3/pkg/pattern/iter"
+	querier_limits "github.com/grafana/loki/v3/pkg/querier/limits"
 	querierpattern "github.com/grafana/loki/v3/pkg/querier/pattern"
 	"github.com/grafana/loki/v3/pkg/querier/plan"
 	"github.com/grafana/loki/v3/pkg/util"
 	"github.com/grafana/loki/v3/pkg/util/constants"
 	"github.com/prometheus/common/model"
-
-	"github.com/bzed/runakefli/internal/chstore"
 )
 
 // Querier answers pattern queries. MaxLines caps the rows read per query
 // (default 1_000_000); rows past it are not trained (docs/divergences.md).
 type Querier struct {
-	Q        *chstore.Querier
-	Limits   drain.Limits
+	Q logql.Querier
+	// Limits is the subset of Loki's limits the pattern query reads: the
+	// tokenizer's tokenizable-JSON fields, the querier time-range limits and
+	// the query timeout. Nil skips the range check and the deadline.
+	Limits   Limits
 	MaxLines int
 	Logger   log.Logger // optional; when set, MaxLines truncation is logged
+}
+
+// Limits is the subset of Loki's limits the pattern querier reads.
+// *validation.Overrides satisfies it.
+type Limits interface {
+	// drain.Limits is the tokenizer's limits (PatternIngesterTokenizableJSONFields).
+	drain.Limits
+	// TimeRangeLimits is Loki's MaxQueryLookback and MaxQueryLength.
+	querier_limits.TimeRangeLimits
+	// QueryTimeout is Loki's querier.query-timeout.
+	QueryTimeout(ctx context.Context, userID string) time.Duration
 }
 
 func (p *Querier) logger() log.Logger {
@@ -78,12 +92,26 @@ func (p *Querier) Query(ctx context.Context, req *logproto.QueryPatternsRequest)
 	if err != nil {
 		return nil, err
 	}
+	start, end := req.Start, req.End
+	// Loki's query frontend applies the querier time-range limits to pattern
+	// requests too (pkg/querier/queryrange roundtrip limits middleware): the
+	// range is clamped to the tenant's max_query_lookback and rejected when it
+	// is longer than max_query_length, and the read runs under query_timeout.
+	if p.Limits != nil {
+		start, end, err = querier_limits.ValidateQueryTimeRangeLimits(ctx, tenantID, p.Limits, start, end)
+		if err != nil {
+			return nil, err
+		}
+		deadline, cancel := context.WithDeadline(ctx, time.Now().Add(p.Limits.QueryTimeout(ctx, tenantID)))
+		defer cancel()
+		ctx = deadline
+	}
 	expr, err := syntax.ParseLogSelector(req.Query, true)
 	if err != nil {
 		return nil, httpgrpc.Errorf(http.StatusBadRequest, "%s", err.Error())
 	}
 	it, err := p.Q.SelectLogs(ctx, logql.SelectLogParams{QueryRequest: &logproto.QueryRequest{
-		Selector: req.Query, Start: req.Start, End: req.End, Direction: logproto.FORWARD,
+		Selector: req.Query, Start: start, End: end, Direction: logproto.FORWARD,
 		Plan: &plan.QueryPlan{AST: expr},
 	}})
 	if err != nil {
@@ -129,7 +157,7 @@ func (p *Querier) Query(ctx context.Context, req *logproto.QueryPatternsRequest)
 	if err := it.Err(); err != nil {
 		return nil, err
 	}
-	from, through := util.RoundToMilliseconds(req.Start, req.End)
+	from, through := util.RoundToMilliseconds(start, end)
 	step := model.Time(req.Step)
 	if step < drain.TimeResolution {
 		step = drain.TimeResolution

@@ -90,6 +90,28 @@ func TestLoad_CompactorRetentionEnabled(t *testing.T) {
 	require.False(t, load("compactor: {retention_enabled: false}\n").Compactor.RetentionEnabled)
 }
 
+func TestLoad_DeleteBatchSize(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "c.yaml")
+	// Loki's default is 70 (pkg/compactor/config.go).
+	require.NoError(t, os.WriteFile(p, []byte("{}\n"), 0o600))
+	c, err := Load(p, false)
+	require.NoError(t, err)
+	require.Equal(t, 70, c.Compactor.DeleteBatchSize)
+
+	// An explicit value wins over the default.
+	require.NoError(t, os.WriteFile(p, []byte("compactor: {delete_batch_size: 5}\n"), 0o600))
+	c, err = Load(p, false)
+	require.NoError(t, err)
+	require.Equal(t, 5, c.Compactor.DeleteBatchSize)
+
+	// Zero and negative values are rejected; the error names the key.
+	for _, v := range []string{"0", "-1"} {
+		require.NoError(t, os.WriteFile(p, []byte("compactor: {delete_batch_size: "+v+"}\n"), 0o600))
+		_, err = Load(p, false)
+		require.ErrorContains(t, err, "compactor.delete_batch_size", "delete_batch_size "+v+" must be rejected")
+	}
+}
+
 func TestLoad_Cluster(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "c.yaml")
 	require.NoError(t, os.WriteFile(p, []byte(`

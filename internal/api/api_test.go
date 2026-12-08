@@ -29,6 +29,7 @@ import (
 	"github.com/bzed/runakefli/internal/ingest"
 	"github.com/bzed/runakefli/internal/multitenant"
 	"github.com/bzed/runakefli/internal/patterns"
+	"github.com/bzed/runakefli/internal/querylimits"
 )
 
 func newServer(t *testing.T, auth bool) *httptest.Server {
@@ -62,22 +63,25 @@ func newServerOpts(t *testing.T, auth, multi bool, mutate func(*validation.Limit
 	require.NoError(t, err)
 	store := &deletes.Store{Conn: conn}
 	q := &chstore.Querier{Conn: conn, Deletes: store}
+	// Wrap q exactly as newAPI does: the endpoint tests exercise the real
+	// wiring, querier-layer limits included.
+	limited := &querylimits.Querier{Next: q, Limits: o}
 	var queries api.Querier
 	var meta api.MetaQuerier
 	if multi {
-		mq := &multitenant.Querier{Next: q}
+		mq := &multitenant.Querier{Next: limited}
 		queries = api.NewPlainQuerier(logql.NewEngine(logql.EngineOpts{}, mq, o, log.NewNopLogger()))
 		meta = mq
 	} else {
-		queries = api.NewPlainQuerier(logql.NewEngine(logql.EngineOpts{}, q, o, log.NewNopLogger()))
+		queries = api.NewPlainQuerier(logql.NewEngine(logql.EngineOpts{}, limited, o, log.NewNopLogger()))
 	}
 	a := &api.API{
 		Queries:     queries,
-		Q:           q,
+		Q:           limited,
 		Meta:        meta,
 		Push:        &ingest.Handler{Writer: &chstore.Writer{Conn: conn}, Limits: o, Logger: log.NewNopLogger()},
 		Limits:      o,
-		Patterns:    &patterns.Querier{Q: q, Limits: o},
+		Patterns:    &patterns.Querier{Q: limited, Limits: o},
 		Deletes:     &deletes.Handler{Store: store, Limits: o, MaxInterval: time.Hour, CancelPeriod: time.Hour},
 		AuthEnabled: auth,
 		MultiTenant: multi,

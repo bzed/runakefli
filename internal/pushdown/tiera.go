@@ -21,6 +21,7 @@ import (
 	querierdeletion "github.com/grafana/loki/v3/pkg/querier/deletion"
 
 	"github.com/bzed/runakefli/internal/chstore"
+	"github.com/bzed/runakefli/internal/querylimits"
 )
 
 // TierA executes range-aggregation leaves in ClickHouse.
@@ -32,6 +33,11 @@ type TierA struct {
 	// overlapping the leaf's range makes the leaf fall back to Tier B, which
 	// applies Loki's delete filter.
 	Deletes querierdeletion.DeleteGetter
+	// Admission, when set, applies Loki's querier-layer admission (the
+	// matcher cap and the max_query_lookback clamp) at the start of Exec, so
+	// the leaf fails or falls back where the store querier would have. Nil
+	// skips admission.
+	Admission querylimits.Limits
 }
 
 // Eligible reports whether the leaf (a range aggregation, or a sum over one)
@@ -72,6 +78,11 @@ func eligibleRange(e *syntax.RangeAggregationExpr) bool {
 // the leaf completes the aggregation. A Tier B fallback returns the summed
 // vector instead, which the outer sum leaves unchanged.
 func (a *TierA) Exec(ctx context.Context, leaf syntax.SampleExpr, p logql.Params) (logqlmodel.Result, error) {
+	if a.Admission != nil {
+		if err := a.admit(ctx, leaf, p); err != nil {
+			return logqlmodel.Result{}, err
+		}
+	}
 	switch n := leaf.(type) {
 	case *syntax.RangeAggregationExpr:
 		return a.execRange(ctx, n, p, true, nil)
@@ -82,6 +93,45 @@ func (a *TierA) Exec(ctx context.Context, leaf syntax.SampleExpr, p logql.Params
 		}
 	}
 	return logqlmodel.Result{}, fmt.Errorf("pushdown: unsupported Tier A leaf %T", leaf)
+}
+
+// admit applies the querier-layer admission of querylimits.Admit to the leaf:
+// the matcher cap and the max_query_lookback clamp, without the
+// max_query_length check the query frontend already applies. The engine reads
+// the leaf's samples for the range [start - interval - offset, end - offset],
+// where start and end are the query range and interval and offset come from
+// the leaf's log range (logql.Evaluator: selectSampleParamsFor), so the
+// admission sees the same range the store querier would see for Tier B.
+func (a *TierA) admit(ctx context.Context, leaf syntax.SampleExpr, p logql.Params) error {
+	var inner *syntax.LogRangeExpr
+	switch n := leaf.(type) {
+	case *syntax.RangeAggregationExpr:
+		inner = n.Left
+	case *syntax.VectorAggregationExpr:
+		if r, ok := n.Left.(*syntax.RangeAggregationExpr); ok {
+			inner = r.Left
+		}
+	}
+	if inner == nil {
+		// Unsupported leaf shape: Exec reports it.
+		return nil
+	}
+	sel, err := leaf.Selector()
+	if err != nil {
+		return err
+	}
+	readStart := p.Start().Add(-inner.Interval).Add(-inner.Offset)
+	readEnd := p.End().Add(-inner.Offset)
+	clampedStart, _, err := querylimits.Admit(ctx, a.Admission, sel, readStart, readEnd)
+	if err != nil {
+		return err
+	}
+	if clampedStart.After(readStart) {
+		// The lookback clamp would shorten the range; Tier B runs the leaf
+		// through the querier, which clamps exactly as Loki does.
+		return ErrFallback
+	}
+	return nil
 }
 
 // mdKeysFor returns the structured-metadata keys a sum's grouping can see: each

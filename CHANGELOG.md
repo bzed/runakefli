@@ -6,6 +6,17 @@ changelog (`debian/changelog`) carries the same releases.
 
 ## [Unreleased]
 
+### Added
+
+- `compactor.delete_batch_size` (Loki's key, default `70`) limits the number of delete requests that one processor run applies; the other requests wait for the next run.
+
+### Fixed
+
+- The `labels`, `label values`, `series`, `index/stats`, `detected_labels` and `patterns` endpoints now apply `query_timeout` and Loki's query time-range limits. `index/volume` now applies `query_timeout`; Loki has no range limit there.
+- Each tenant's store read in a multi-tenant query now uses that tenant's own limits. Stored rules and patterns now apply `max_streams_matchers_per_query` and `max_query_lookback`; patterns also apply `max_query_length` and `query_timeout`.
+- `labels` and `label/{name}/values` now honour the `start`, `end` and `since` parameters.
+- `-schema.migrate` now warns about a cleartext ClickHouse transport, and a start warns when `clickhouse.tls.insecure_skip_verify` and `clickhouse.tls.enabled` are both on.
+
 ### Changed
 
 - Documentation standard: written documentation (`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, the man page, the docs site) now follows the ASD-STE100 standard (Simplified Technical English) to 80 %, and the rule is recorded in `AGENTS.md`. The pages were corrected to follow it: long sentences were split, verb tense and voice made consistent, and vague quantity words replaced with numbers or `approximately`. No content changed.

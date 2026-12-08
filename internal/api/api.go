@@ -16,10 +16,10 @@ import (
 	rulerbase "github.com/grafana/loki/v3/pkg/ruler/base"
 	"github.com/grafana/loki/v3/pkg/validation"
 
-	"github.com/bzed/runakefli/internal/chstore"
 	"github.com/bzed/runakefli/internal/deletes"
 	"github.com/bzed/runakefli/internal/patterns"
 	"github.com/bzed/runakefli/internal/pushdown"
+	"github.com/bzed/runakefli/internal/querylimits"
 )
 
 // API is the runakefli HTTP API server. It wires together the query, push,
@@ -28,7 +28,10 @@ type API struct {
 	// Queries executes LogQL queries, choosing between the plain engine and
 	// the push-down engine.
 	Queries Querier
-	Q       *chstore.Querier
+	// Q answers the index and drilldown endpoints. It is the querier that
+	// applies Loki's querier-layer limits (querylimits.Querier), so those
+	// endpoints take the same admission as log and metric queries.
+	Q querylimits.Store
 	// Meta answers label/series for the metadata endpoints. It is nil unless
 	// multi-tenant queries are enabled; then it is the multi-tenant querier.
 	Meta MetaQuerier
@@ -63,8 +66,8 @@ type Querier interface {
 }
 
 // MetaQuerier is what the metadata endpoints call: label names/values and
-// series. The plain *chstore.Querier and the multi-tenant querier both
-// satisfy it.
+// series. The querylimits querier and the multi-tenant querier both satisfy
+// it.
 type MetaQuerier interface {
 	Label(ctx context.Context, req *logproto.LabelRequest) (*logproto.LabelResponse, error)
 	Series(ctx context.Context, req *logproto.SeriesRequest) (*logproto.SeriesResponse, error)

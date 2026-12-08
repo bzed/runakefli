@@ -7,16 +7,15 @@ import (
 	"github.com/grafana/dskit/httpgrpc"
 	"github.com/grafana/dskit/tenant"
 	"github.com/grafana/loki/v3/pkg/logproto"
-	querier_limits "github.com/grafana/loki/v3/pkg/querier/limits"
 
 	"github.com/bzed/runakefli/internal/multitenant"
 )
 
 // tenantIndex answers the index and drilldown endpoints for the single tenant
-// in the context, applying Loki's per-tenant checks (volume_enabled, the
-// query time-range limits for detected_labels). Under multitenant.Index the
-// checks therefore run once per tenant, so one tenant with volume disabled
-// fails the whole request, as in Loki.
+// in the context. The querier behind the endpoints applies Loki's query
+// time-range limits and query_timeout, so this layer only checks the tenant
+// and volume_enabled. Under multitenant.Index the checks run once per tenant,
+// so one tenant with volume disabled fails the whole request, as in Loki.
 type tenantIndex struct{ a *API }
 
 func (t tenantIndex) IndexStats(ctx context.Context, r *logproto.IndexStatsRequest) (*logproto.IndexStatsResponse, error) {
@@ -35,15 +34,10 @@ func (t tenantIndex) Volume(ctx context.Context, r *logproto.VolumeRequest) (*lo
 }
 
 func (t tenantIndex) DetectedLabels(ctx context.Context, r *logproto.DetectedLabelsRequest) (*logproto.DetectedLabelsResponse, error) {
-	tenantID, err := tenant.TenantID(ctx)
-	if err != nil {
+	if _, err := tenant.TenantID(ctx); err != nil {
 		return nil, err
 	}
-	dl := *r // the per-tenant limits must not leak into the next tenant's request
-	if dl.Start, dl.End, err = querier_limits.ValidateQueryTimeRangeLimits(ctx, tenantID, t.a.Limits, dl.Start, dl.End); err != nil {
-		return nil, err
-	}
-	return t.a.Q.DetectedLabels(ctx, &dl)
+	return t.a.Q.DetectedLabels(ctx, r)
 }
 
 func (t tenantIndex) Patterns(ctx context.Context, r *logproto.QueryPatternsRequest) (*logproto.QueryPatternsResponse, error) {

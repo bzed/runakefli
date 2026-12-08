@@ -35,6 +35,7 @@ import (
 	"github.com/bzed/runakefli/internal/multitenant"
 	"github.com/bzed/runakefli/internal/patterns"
 	"github.com/bzed/runakefli/internal/pushdown"
+	"github.com/bzed/runakefli/internal/querylimits"
 	"github.com/bzed/runakefli/internal/retention"
 	lhruler "github.com/bzed/runakefli/internal/ruler"
 	lhtail "github.com/bzed/runakefli/internal/tail"
@@ -68,7 +69,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 	if logger == nil {
 		logger = log.NewNopLogger()
 	}
-	warnCleartextTransport(logger, cfg)
+	warnInsecureTransport(logger, cfg)
 	conn, err := openClickHouse(ctx, cfg)
 	if err != nil {
 		return err
@@ -116,6 +117,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 			Limits:       limits,
 			CancelPeriod: cfg.Compactor.DeleteRequestCancelPeriod,
 			Interval:     cfg.Compactor.CompactionInterval,
+			BatchSize:    cfg.Compactor.DeleteBatchSize,
 			Logger:       logger,
 		}).Run(bg)
 	})
@@ -216,6 +218,7 @@ const migrateReadTimeout = 24 * time.Hour
 // MigrateSchema migrates the ClickHouse schema to the current version (runakefli
 // -schema.migrate). Every other runakefli instance must be stopped.
 func MigrateSchema(ctx context.Context, cfg *config.Config, logger log.Logger) error {
+	warnInsecureTransport(logger, cfg)
 	opts := cfg.CHOptions("default")
 	opts.ReadTimeout = migrateReadTimeout
 	admin, err := clickhouse.Open(opts)
@@ -232,15 +235,21 @@ func MigrateSchema(ctx context.Context, cfg *config.Config, logger log.Logger) e
 // newAPI builds the HTTP API over conn (moved unchanged from cmd/runakefli).
 func newAPI(cfg *config.Config, conn driver.Conn, store *deletes.Store, dels deletion.DeleteRequestsClient, limits *validation.Overrides, logger log.Logger, rulerReg prometheus.Registerer) (*api.API, *chstore.Querier) {
 	q := &chstore.Querier{Conn: conn, Deletes: dels, StreamCache: chstore.NewStreamSetCache()}
+	// Every store read goes through this wrapper: it applies Loki's
+	// querier-layer admission (max_streams_matchers_per_query,
+	// max_query_lookback) to log and metric queries and the querier
+	// time-range limits plus query_timeout to the metadata endpoints, the
+	// same as Loki's SingleTenantQuerier.
+	limited := &querylimits.Querier{Next: q, Limits: limits}
 	// When multi-tenant queries are enabled, log/metric queries fan out per
 	// tenant through the multi-tenant querier; Tier A (SQL) is single-tenant
 	// and is bypassed for multi-tenant requests (pushdown engine guard).
 	var storeQuerier interface {
 		logql.Querier
-	} = q
+	} = limited
 	var meta api.MetaQuerier
 	if cfg.Query.Querier.MultiTenantQueriesEnabled {
-		mq := &multitenant.Querier{Next: q}
+		mq := &multitenant.Querier{Next: limited}
 		storeQuerier = mq
 		meta = mq
 	}
@@ -256,23 +265,26 @@ func newAPI(cfg *config.Config, conn driver.Conn, store *deletes.Store, dels del
 				Budget:  pushdown.NewConnBudget(cfg.ClickHouse.MaxOpenConns),
 				Metrics: splitMetrics,
 			},
-			TierA:  &pushdown.TierA{Conn: conn, Limits: limits, Deletes: dels},
+			TierA:  &pushdown.TierA{Conn: conn, Limits: limits, Admission: limits, Deletes: dels},
 			Limits: limits,
 			Logger: logger,
 		},
-		Q:    q,
+		Q:    limited,
 		Meta: meta,
 		Push: &ingest.Handler{Writer: &chstore.Writer{Conn: conn}, Limits: limits, Logger: logger,
 			RateLimiter:      ingest.NewRateLimiter(limits),
 			MaxInflightBytes: int64(cfg.Distributor.MaxInflightBytes)},
 		Limits:      limits,
-		Patterns:    &patterns.Querier{Q: q, Limits: limits, Logger: logger},
+		Patterns:    &patterns.Querier{Q: limited, Limits: limits, Logger: logger},
 		Deletes:     &deletes.Handler{Store: store, Limits: limits, MaxInterval: cfg.Compactor.DeleteMaxInterval, CancelPeriod: cfg.Compactor.DeleteRequestCancelPeriod},
 		AuthEnabled: cfg.AuthEnabled,
 		MultiTenant: cfg.Query.Querier.MultiTenantQueriesEnabled,
 	}
 	// tail.MaxDuration is Loki's -querier.tail-max-duration default (1h).
-	tq := tail.NewQuerier(&lhtail.Ingester{Q: q}, q, dels, limits, time.Hour, tail.NewMetrics(nil), logger)
+	// Live polls read the raw querier without a deadline (a tail outlives
+	// query_timeout, as in Loki); only the history read at tail start goes
+	// through the limited store.
+	tq := tail.NewQuerier(&lhtail.Ingester{Q: q}, limited, dels, limits, time.Hour, tail.NewMetrics(nil), logger)
 	// loghttp.ParseTailQuery reads the query via r.Form, which the net/http
 	// server does not populate automatically; parse it first.
 	a.Tail = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
