@@ -531,3 +531,50 @@ func requireMatrixClose(t *testing.T, want, got any, msg string) {
 		}
 	}
 }
+
+// admitCase runs the Tier A admission on query q over [now+startOff, now] with
+// max_query_lookback of 1h. It does not need ClickHouse: admit only reads the
+// limits.
+func admitCase(t *testing.T, q string, startOff time.Duration) error {
+	t.Helper()
+	var l validation.Limits
+	l.RegisterFlags(flag.NewFlagSet("t", flag.PanicOnError))
+	l.MaxQueryLookback = model.Duration(time.Hour)
+	overrides, err := validation.NewOverrides(l, nil)
+	require.NoError(t, err)
+	now := time.Now()
+	p, err := logql.NewLiteralParams(q, now.Add(startOff), now, 15*time.Second, 0, logproto.FORWARD, 0, nil, nil)
+	require.NoError(t, err)
+	leaf, err := syntax.ParseSampleExpr(q)
+	require.NoError(t, err)
+	a := &TierA{Limits: overrides, Admission: overrides}
+	return a.admit(user.InjectOrgID(context.Background(), "t1"), leaf, p)
+}
+
+// The engine reads [start - interval - offset, end - offset], so a query whose
+// start is inside the lookback still reads before it when the window or the
+// offset reaches back far enough. Such a leaf falls back to Tier B.
+func TestTierA_AdmissionReadStartBoundary(t *testing.T) {
+	inside := -time.Hour + 30*time.Second // start is 30s inside the 1h lookback
+	for name, tc := range map[string]struct {
+		q        string
+		fallback bool
+	}{
+		"window reaches past the lookback":       {`count_over_time({app="a"}[1m])`, true},
+		"window stays inside the lookback":       {`count_over_time({app="a"}[10s])`, false},
+		"offset reaches past the lookback":       {`count_over_time({app="a"}[10s] offset 1m)`, true},
+		"sum-wrapped window reaches past":        {`sum(count_over_time({app="a"}[1m]))`, true},
+		"sum-wrapped window stays inside":        {`sum by (app) (count_over_time({app="a"}[10s]))`, false},
+		"sum-wrapped offset reaches past":        {`sum(count_over_time({app="a"}[10s] offset 1m))`, true},
+		"small offset stays inside the lookback": {`count_over_time({app="a"}[10s] offset 5s)`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := admitCase(t, tc.q, inside)
+			if tc.fallback {
+				require.ErrorIs(t, err, ErrFallback)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
