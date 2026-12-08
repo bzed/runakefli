@@ -13,8 +13,9 @@ changelog (`debian/changelog`) carries the same releases.
 ### Fixed
 
 - The `labels`, `label values`, `series`, `index/stats`, `detected_labels` and `patterns` endpoints now apply `query_timeout` and Loki's query time-range limits. `index/volume` now applies `query_timeout`; Loki has no range limit there.
-- Stored rules, patterns and multi-tenant queries now apply `max_streams_matchers_per_query` and `max_query_lookback` on every store read, with each tenant's own limits.
-- `-schema.migrate` now warns about a cleartext ClickHouse transport, and every start warns when `clickhouse.tls.insecure_skip_verify` is on.
+- Each tenant's store read in a multi-tenant query now uses that tenant's own limits. Stored rules and patterns now apply `max_streams_matchers_per_query` and `max_query_lookback`; patterns also apply `max_query_length` and `query_timeout`.
+- `labels` and `label/{name}/values` now honour the `start`, `end` and `since` parameters.
+- `-schema.migrate` now warns about a cleartext ClickHouse transport, and a start warns when `clickhouse.tls.insecure_skip_verify` and `clickhouse.tls.enabled` are both on.
 
 ### Changed
 

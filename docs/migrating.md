@@ -118,7 +118,9 @@ differs. If you have tooling that parses Loki's delete-request IDs, it will
 need updating.
 
 **Stats and volume after a delete:** `index/stats`, `index/volume`,
-`patterns` and `detected_labels` ignore deletes in both systems. (Loki's own
+`detected_labels`, `series`, `labels` and `label/{name}/values` ignore deletes
+in Rúnakefli. `patterns` hides the lines that a pending delete request
+matches. (Loki's own
 index stats also count unprocessed deletes; after processing, Loki's
 rewritten chunks shrink while Rúnakefli's materialized view does not.)
 
