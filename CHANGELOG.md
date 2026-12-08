@@ -6,6 +6,10 @@ changelog (`debian/changelog`) carries the same releases.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
+Security release: the findings of the December audit are fixed. The metadata endpoints and `patterns` now apply `query_timeout` and, except `index/volume`, Loki's query time-range limits; stored rules apply `max_streams_matchers_per_query` and `max_query_lookback`; each tenant of a multi-tenant query is read with its own limits. The delete processor is bounded by `compactor.delete_batch_size`, and insecure ClickHouse transports are warned about. `labels` and `label/{name}/values` now honour `start`, `end` and `since`.
+
 ### Added
 
 - `compactor.delete_batch_size` (Loki's key, default `70`) limits the number of delete requests that one processor run applies; the other requests wait for the next run.

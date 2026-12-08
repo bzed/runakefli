@@ -1,3 +1,19 @@
+runakefli (1.3.0) trixie; urgency=medium
+
+  * labels, label values, series, index stats, detected labels and
+    patterns apply Loki's query time-range limits and query_timeout;
+    index volume applies query_timeout.
+  * Stored rules apply max_streams_matchers_per_query and
+    max_query_lookback; multi-tenant queries read each tenant with its
+    own limits.
+  * labels and label values now honour start, end and since.
+  * New compactor.delete_batch_size (default 70) bounds the delete
+    requests processed per run, as in Loki.
+  * schema migration warns about a cleartext ClickHouse transport; a
+    start warns when TLS certificate verification is disabled.
+
+ -- Bernd Zeimetz <bernd@bzed.de>  Tue, 08 Dec 2026 16:37:30 +0100
+
 runakefli (1.2.0) trixie; urgency=medium
 
   * OTLP ingest (/otlp/v1/logs) no longer aborts every request with log
