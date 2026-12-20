@@ -96,10 +96,12 @@ func TestOracle(t *testing.T) {
 	// The pattern ingester trains asynchronously; wait for it to produce data.
 	waitPatternsReady(t, loki, "tenant-a", `{app="web"}`, start, end, 60*time.Second)
 
-	// Flush Loki and wait until index/stats counts every entry. Nothing that can
-	// take long runs between this and the comparisons below (see waitStatsReady).
+	// Flush Loki and wait until index/stats counts every entry. The index can
+	// converge slowly on a loaded runner, so the wait is generous; nothing that
+	// can take long runs between this and the comparisons below (see
+	// waitStatsReady).
 	for _, tenant := range []string{"tenant-a", "tenant-b"} {
-		waitStatsReady(t, loki, tenant, `{app=~".+"}`, start.Add(-time.Minute), end, 2*time.Minute)
+		waitStatsReady(t, loki, tenant, `{app=~".+"}`, start.Add(-time.Minute), end, 5*time.Minute)
 	}
 
 	phase3Endpoints(t, loki, house, start.Add(-time.Minute), end, phase3Cases)

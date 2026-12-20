@@ -264,13 +264,16 @@ const lokiTSDBRotation = 15 * time.Minute
 
 // waitStatsReady flushes Loki's ingester and polls index/stats until it counts
 // exactly the entries Loki's own count_over_time finds for query, or fails at
-// the timeout. Loki's index/stats only sees flushed chunks, and the flush is
-// asynchronous, so the first non-zero answer can be partial. After a TSDB head
-// rotation Loki also counts the chunks of the rotated head and of the shipped
-// index file again (874 entries became 1748, then 2622, within 3 minutes of a
-// boundary). The flush therefore waits out a rotation boundary that is less
-// than two minutes away, so the flush and the comparisons that follow it run
-// in one rotation period.
+// the timeout. index/stats only sees chunks the index shipper has indexed, and
+// the flush is asynchronous, so the first non-zero answer can be partial; on a
+// loaded runner the index converges only in minutes. The poll therefore
+// re-issues the flush every 30 seconds — it is idempotent and only picks up
+// still-unflushed chunks — and records the counts it sees, so a timeout shows
+// how far the index got. After a TSDB head rotation Loki also counts the
+// chunks of the rotated head and of the shipped index file again (874 entries
+// became 1748, then 2622, within 3 minutes of a boundary), so the flush waits
+// out a rotation boundary that is less than two minutes away: the flush and
+// the comparisons that follow it then run in one rotation period.
 func waitStatsReady(t *testing.T, loki string, tenant string, query string, start, end time.Time, timeout time.Duration) {
 	t.Helper()
 	if next := time.Now().Truncate(lokiTSDBRotation).Add(lokiTSDBRotation); time.Until(next) < 2*time.Minute {
@@ -278,18 +281,29 @@ func waitStatsReady(t *testing.T, loki string, tenant string, query string, star
 		time.Sleep(time.Until(next) + 5*time.Second) // a wall-clock boundary, not a state to poll
 	}
 	want := lokiCount(t, loki, tenant, query, start, end)
-	req, err := http.NewRequest(http.MethodPost, loki+"/flush", nil)
-	if err != nil {
-		t.Fatal(err)
+	flush := func() {
+		req, err := http.NewRequest(http.MethodPost, loki+"/flush", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("flush: %v", err)
+		}
+		_, _ = io.ReadAll(resp.Body) // drained only to reuse the connection
+		_ = resp.Body.Close()        // read-only body
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("flush: %v", err)
-	}
-	_, _ = io.ReadAll(resp.Body) // drained only to reuse the connection
-	_ = resp.Body.Close()        // read-only body
-	var got uint64
+	flush()
+	var (
+		got      uint64
+		progress []string
+		reflush  = time.Now().Add(30 * time.Second)
+	)
 	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(time.Second) {
+		if time.Now().After(reflush) {
+			flush() // the first flush can miss chunks; a later one only picks up the unflushed ones
+			reflush = time.Now().Add(30 * time.Second)
+		}
 		a := Get(t, loki+"/loki/api/v1/index/stats?"+url.Values{
 			"query": {query},
 			"start": {strconv.FormatInt(start.UnixNano(), 10)},
@@ -297,14 +311,20 @@ func waitStatsReady(t *testing.T, loki string, tenant string, query string, star
 		}.Encode(), tenant)
 		var stats struct{ Entries uint64 }
 		if err := json.Unmarshal(a, &stats); err == nil {
-			got = stats.Entries
+			if stats.Entries != got {
+				got = stats.Entries
+				progress = append(progress, fmt.Sprintf("%d at %s", got, time.Now().Format(time.TimeOnly)))
+				if len(progress) > 20 {
+					progress = progress[1:] // keep the failure message bounded
+				}
+			}
 			if got == want {
 				t.Logf("index/stats counts all %d entries", want)
 				return
 			}
 		}
 	}
-	t.Fatalf("index/stats counted %d of %d entries within %v", got, want, timeout)
+	t.Fatalf("index/stats counted %d of %d entries within %v (saw: %s)", got, want, timeout, strings.Join(progress, ", "))
 }
 
 // lokiCount returns the number of entries Loki's query engine finds for query
