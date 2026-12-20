@@ -6,6 +6,11 @@ changelog (`debian/changelog`) carries the same releases.
 
 ## [Unreleased]
 
+### Changed
+
+- Built with Go 1.27.5 (security fixes). It fixes six Go standard library advisories in `net/http`, `encoding/json`, `mime/multipart` and `net/http/internal/http2`: GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052.
+- Bumped `golang.org/x/net` from v0.63.0 to v0.64.0, which fixes GO-2026-7051 (excessive CPU consumption in IDNA processing of hostnames) in the proxy configuration code path. The pinned Loki commit uses v0.63.0; the two versions are API compatible, so Loki's code behaves the same.
+
 ## [1.3.0] - 2026-12-08
 
 Security release: the findings of the December audit are fixed. The metadata endpoints and `patterns` now apply `query_timeout` and, except `index/volume`, Loki's query time-range limits; stored rules apply `max_streams_matchers_per_query` and `max_query_lookback`; each tenant of a multi-tenant query is read with its own limits. The delete processor is bounded by `compactor.delete_batch_size`, and insecure ClickHouse transports are warned about. `labels` and `label/{name}/values` now honour `start`, `end` and `since`.
