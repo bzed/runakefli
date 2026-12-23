@@ -6,6 +6,10 @@ changelog (`debian/changelog`) carries the same releases.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-24
+
+Security release: Rúnakefli is built with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix six published advisories. There is no change to configuration or behaviour.
+
 ### Changed
 
 - Built with Go 1.27.5 (security fixes). It fixes six Go standard library advisories in `net/http`, `encoding/json`, `mime/multipart` and `net/http/internal/http2`: GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052.
