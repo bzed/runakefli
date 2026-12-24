@@ -2,7 +2,7 @@
 // field detection, trimmed to runakefli (no ring, Kafka, rate limiting,
 // metrics or usage tracking).
 //
-// Copied from grafana/loki@acaa752c pkg/distributor/validator.go;
+// Copied from grafana/loki@b1ac93d2 pkg/distributor/validator.go;
 // modifications: package renamed; Limits interface replaced by
 // *validation.Overrides (implements every method used); usageTracker removed
 // (reportDiscardedData only feeds the discarded samples and bytes metrics).

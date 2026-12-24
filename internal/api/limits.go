@@ -1,6 +1,6 @@
 // Package api query limits.
 //
-// Copied from grafana/loki@acaa752c pkg/querier/queryrange/limits.go
+// Copied from grafana/loki@b1ac93d2 pkg/querier/queryrange/limits.go
 // (validateMaxEntriesLimits, validateMatchers, requiredLabelsErrTmpl,
 // requiredNumberLabelsErrTmpl, maxSeriesErrTmpl), pkg/querier/queryrange/
 // roundtrip.go (the matcher and entry-limit part of roundTripper.Do), the

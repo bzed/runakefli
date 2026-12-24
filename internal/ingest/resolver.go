@@ -1,4 +1,4 @@
-// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de pkg/distributor/distributor.go (requestScopedStreamResolver, newRequestScopedStreamResolver); modifications: renamed to streamResolver/newStreamResolver, takes *validation.Overrides instead of the distributor's Limits interface, the warning log carries runakefli's gosec nolint directive.
+// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e pkg/distributor/distributor.go (requestScopedStreamResolver, newRequestScopedStreamResolver); modifications: renamed to streamResolver/newStreamResolver, takes *validation.Overrides instead of the distributor's Limits interface, the warning log carries runakefli's gosec nolint directive.
 
 package ingest
 

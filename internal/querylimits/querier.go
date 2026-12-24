@@ -48,12 +48,11 @@ var _ Store = (*Querier)(nil)
 // SelectLogs admits the query and reads the clamped range from Next. Loki's
 // engine already applies query_timeout to a query, so this adds no deadline.
 //
-// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de
+// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e
 // pkg/querier/querier.go (SingleTenantQuerier.SelectLogs, SelectSamples, Label,
 // Series, IndexStats, Volume, DetectedLabels); modifications: it delegates to
-// Next instead of splitting the query between ingesters and the store, it
-// omits the ValidateAggregatedMetricQuery check, and it clamps a copy of the
-// request instead of the request it was given.
+// Next instead of splitting the query between ingesters and the store, and it
+// omits the ValidateAggregatedMetricQuery check.
 func (q *Querier) SelectLogs(ctx context.Context, params logql.SelectLogParams) (iter.EntryIterator, error) {
 	start, end, err := q.admit(ctx, params)
 	if err != nil {

@@ -342,6 +342,7 @@ How it works, and what differs from Loki:
 | `limits_config.ingestion_rate_mb`, `ingestion_burst_size_mb` | `4`, `6` | Push rate limit, enforced per Rúnakefli instance. |
 | `limits_config.max_push_size` | `2GB` | Largest accepted decompressed push body; a larger push is rejected with `400`. The received (compressed) body stays capped at 100 MiB. |
 | `limits_config.max_query_series` | `500` | Hard cap on the number of series a metric query may return. `0` removes the cap. |
+| `limits_config.max_query_intermediate_series` | `0` (no limit) | Experimental in Loki. Largest number of series that a metric query may hold during its evaluation. A positive value lower than `max_query_series` has the effect of `max_query_series`. Queries that ClickHouse aggregates are exempt; see the [divergences](https://github.com/bzed/runakefli/blob/main/docs/divergences.md#query). |
 | `limits_config.max_query_lookback` | `0s` (no limit) | Maximum lookback for a query. |
 | `limits_config.max_query_length` | `30d1h` | Longest time range of a query. |
 | `limits_config.max_entries_limit_per_query` | `5000` | Largest accepted `limit` of a log query. |

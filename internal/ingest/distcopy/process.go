@@ -1,4 +1,4 @@
-// Copied from grafana/loki@acaa752c pkg/distributor/distributor.go
+// Copied from grafana/loki@b1ac93d2 pkg/distributor/distributor.go
 // (processStreamEntries, normalizeMetadataGroup, normalizeStructuredMetadata,
 // parseStreamLabels (Loki's parseAndValidateStreamLabels), truncateLines, missingEnforcedLabels, metadataGroup,
 // newMetadataGroup, duplicateTimestampTracker and the push request loop);

@@ -19,7 +19,7 @@ var simplifiedRegexOK = []struct {
 }{
 	{`level=(warn|error)`, true, Fragment{"(line LIKE ? OR line LIKE ?)", []any{"%level=warn%", "%level=error%"}}},
 	{`level=(warn|error)`, false, Fragment{"NOT (line LIKE ? OR line LIKE ?)", []any{"%level=warn%", "%level=error%"}}},
-	{`GET|POST|DELETE`, true, Fragment{"(line LIKE ? OR line LIKE ? OR line LIKE ?)", []any{"%GET%", "%POST%", "%DELETE%"}}},
+	{`GET|POST|DELETE`, true, Fragment{"(line LIKE ? OR line LIKE ? OR line LIKE ?)", []any{"%DELETE%", "%GET%", "%POST%"}}},
 	{`.*error.*`, true, Fragment{"(line LIKE ?)", []any{"%error%"}}},
 	{`50%_x|y`, true, Fragment{"(line LIKE ? OR line LIKE ?)", []any{`%50\%\_x%`, "%y%"}}},
 	{`fehler|ä`, true, Fragment{"(line LIKE ? OR line LIKE ?)", []any{"%fehler%", "%ä%"}}},

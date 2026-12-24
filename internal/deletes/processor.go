@@ -90,7 +90,7 @@ func (p *Processor) ProcessDue(ctx context.Context, now time.Time) error {
 		}
 		due = append(due, r)
 	}
-	// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de
+	// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e
 	// pkg/compactor/deletion/delete_requests_manager.go
 	// (filteredSortedDeleteRequests); modifications: the sort is stable and
 	// equal StartTime values are ordered by RequestID.
@@ -147,7 +147,7 @@ func (p *Processor) ProcessDue(ctx context.Context, now time.Time) error {
 	return first
 }
 
-// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de
+// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e
 // pkg/compactor/deletion/delete_requests_manager.go; modifications: the logger
 // is a parameter (the Processor's Logger) instead of util_log.Logger.
 func logBatchTruncation(logger log.Logger, size, total int) {
@@ -157,7 +157,7 @@ func logBatchTruncation(logger log.Logger, size, total int) {
 	}
 }
 
-// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de pkg/compactor/deletion/delete_requests_manager.go; modifications:
+// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e pkg/compactor/deletion/delete_requests_manager.go; modifications:
 //   - it is a Processor method and uses the Processor's Limits and Logger
 //     instead of the DeleteRequestsManager's and util_log;
 //   - the mode lookup is runakefli's deleteModeFromLimits (handler.go).
@@ -216,7 +216,7 @@ func (p *Processor) process(ctx context.Context, r deletionproto.DeleteRequest) 
 			s = filter.ForStream(byID[row.StreamID])
 			sp[row.StreamID] = s
 		}
-		if _, _, keep := s.ProcessString(row.TS, row.Line, row.MD); keep {
+		if _, _, keep := s.ProcessString(row.TS, row.Line, logq.UnsafeLabels{UnsafeData: row.MD}); keep {
 			return nil
 		}
 		keys = append(keys, row.RowKey)

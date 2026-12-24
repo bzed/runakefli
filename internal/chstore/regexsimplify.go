@@ -26,8 +26,8 @@ func (l literalLeaf) Matches(test log.Checker) bool { return test.Test(l.lit, l.
 func (l literalLeaf) Filter(line []byte) bool { return bytes.Contains(line, l.lit) }
 
 func (l literalLeaf) ToStage() log.Stage {
-	return log.NewStageFunc(nil, log.StageHints{}, func(_ int64, line []byte, lbs *log.LabelsBuilder) ([]byte, bool) {
-		return line, l.Filter(line)
+	return log.NewStageFunc(nil, log.StageHints{}, func(_ int64, line log.UnsafeBytes, lbs *log.LabelsBuilder) (log.UnsafeBytes, bool) {
+		return line, l.Filter(line.UnsafeData)
 	})
 }
 

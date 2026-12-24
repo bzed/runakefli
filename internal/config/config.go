@@ -99,7 +99,7 @@ type DistributorConfig struct {
 
 // Validate rejects values Loki's distributor configuration rejects.
 func (c DistributorConfig) Validate() error {
-	// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de pkg/distributor/distributor.go; modifications: a method on the subset of the block runakefli supports.
+	// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e pkg/distributor/distributor.go; modifications: a method on the subset of the block runakefli supports.
 	if c.MaxInflightBytes < 0 {
 		return errors.New("max inflight bytes cannot be less than zero")
 	}

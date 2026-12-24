@@ -1,4 +1,4 @@
-// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de pkg/distributor/http.go (the max-inflight-bytes gate and accounting of pushHandler) and pkg/distributor/metrics.go (maxInflightBytes, inflightBytesHighWatermark); modifications: the gate and accounting are methods on Handler, the received Content-Length is reserved at admission so a concurrent push is refused while this one is still decompressing (Loki reserves only the parsed size, after parsing), and the collectors are package-level because runakefli does not construct Loki's Distributor.
+// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e pkg/distributor/http.go (the max-inflight-bytes gate and accounting of pushHandler) and pkg/distributor/metrics.go (maxInflightBytes, inflightBytesHighWatermark); modifications: the gate and accounting are methods on Handler, the received Content-Length is reserved at admission so a concurrent push is refused while this one is still decompressing (Loki reserves only the parsed size, after parsing), and the collectors are package-level because runakefli does not construct Loki's Distributor.
 
 package ingest
 

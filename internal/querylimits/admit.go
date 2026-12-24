@@ -41,7 +41,7 @@ type Limits interface {
 // reject queries that are within the limit. The metadata methods keep Loki's
 // full ValidateQueryTimeRangeLimits.
 //
-// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de
+// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e
 // pkg/querier/limits/validation.go (ValidateQueryRequest and the lookback and
 // too-old parts of ValidateQueryTimeRangeLimits); modifications: it takes the
 // selector and the range directly instead of a logql.QueryParams, and it skips

@@ -7,7 +7,7 @@ import (
 	"github.com/grafana/loki/v3/pkg/validation"
 )
 
-// Copied from grafana/loki@acaa752c pkg/distributor/ingestion_rate_strategy.go
+// Copied from grafana/loki@b1ac93d2 pkg/distributor/ingestion_rate_strategy.go
 // (localStrategy); modifications: tenant-only keys (runakefli has no policies),
 // also used for Loki's "global" strategy (runakefli has no distributor ring:
 // one instance holds the whole limit, see docs/divergences.md).

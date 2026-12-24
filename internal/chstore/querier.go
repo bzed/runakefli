@@ -199,7 +199,7 @@ func (it *entryIter) Next() bool {
 			sp = it.pipeline.ForStream(it.byID[r.streamID].Labels)
 			it.sp[r.streamID] = sp
 		}
-		line, res, matches := sp.ProcessString(r.ts.UnixNano(), r.line, labels.FromMap(r.md))
+		line, res, matches := sp.ProcessString(r.ts.UnixNano(), r.line, log.UnsafeLabels{UnsafeData: labels.FromMap(r.md)})
 		if !matches {
 			continue
 		}
