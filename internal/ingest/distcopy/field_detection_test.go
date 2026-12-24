@@ -1,4 +1,4 @@
-// Copied from grafana/loki@acaa752c pkg/distributor/field_detection_test.go
+// Copied from grafana/loki@b1ac93d2 pkg/distributor/field_detection_test.go
 // (the tests of the functions in field_detection.go); modifications: package
 // distcopy; Distributor-based tests dropped; the non-ASCII cases and the
 // benchmark of detectLevelFromLogLine are upstream's, placed in runakefli's
@@ -8,14 +8,18 @@
 package distcopy
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/grafana/loki/pkg/push"
+	loghttp_push "github.com/grafana/loki/v3/pkg/loghttp/push"
 	"github.com/grafana/loki/v3/pkg/logproto"
 	"github.com/grafana/loki/v3/pkg/util/constants"
 	"github.com/prometheus/prometheus/model/labels"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/pdata/plog"
 )
 
 func Test_detectLogLevelFromLogEntry(t *testing.T) {
@@ -218,6 +222,59 @@ func Test_detectLogLevelFromLogEntry(t *testing.T) {
 	}
 }
 
+func Test_normalizeLogLevel_singleLetterSeverityText(t *testing.T) {
+	for _, tc := range []struct {
+		severityText string
+		want         string
+	}{
+		{severityText: "I", want: constants.LogLevelInfo},
+		{severityText: "i", want: constants.LogLevelInfo},
+		{severityText: "D", want: constants.LogLevelDebug},
+		{severityText: "d", want: constants.LogLevelDebug},
+		{severityText: "W", want: constants.LogLevelWarn},
+		{severityText: "w", want: constants.LogLevelWarn},
+		{severityText: "E", want: constants.LogLevelError},
+		{severityText: "e", want: constants.LogLevelError},
+		{severityText: "C", want: constants.LogLevelCritical},
+		{severityText: "c", want: constants.LogLevelCritical},
+		{severityText: "custom-level", want: "custom-level"},
+	} {
+		t.Run(tc.severityText, func(t *testing.T) {
+			require.Equal(t, tc.want, normalizeLogLevel(tc.severityText))
+		})
+	}
+}
+
+func Test_extractLogLevel_normalizesSingleLetterOTLPSeverityText(t *testing.T) {
+	for _, tc := range []struct {
+		severityText   string
+		severityNumber plog.SeverityNumber
+		want           string
+	}{
+		{severityText: "I", severityNumber: plog.SeverityNumberInfo, want: constants.LogLevelInfo},
+		{severityText: "D", severityNumber: plog.SeverityNumberDebug, want: constants.LogLevelDebug},
+		{severityText: "W", severityNumber: plog.SeverityNumberWarn, want: constants.LogLevelWarn},
+		{severityText: "E", severityNumber: plog.SeverityNumberError, want: constants.LogLevelError},
+		{severityText: "C", severityNumber: plog.SeverityNumberFatal, want: constants.LogLevelCritical},
+	} {
+		t.Run(tc.severityText, func(t *testing.T) {
+			ld := newFieldDetector(validationContext{discoverLogLevels: true, allowStructuredMetadata: true})
+			entry := logproto.Entry{
+				Line: "a message without a severity word",
+				StructuredMetadata: push.LabelsAdapter{
+					{Name: loghttp_push.OTLPSeverityText, Value: tc.severityText},
+					{Name: loghttp_push.OTLPSeverityNumber, Value: fmt.Sprintf("%d", tc.severityNumber)},
+				},
+			}
+			structuredMetadata := logproto.FromLabelAdaptersToLabels(entry.StructuredMetadata)
+			level, ok := ld.extractLogLevel(labels.EmptyLabels(), structuredMetadata, entry)
+			require.True(t, ok)
+			require.Equal(t, constants.LevelLabel, level.Name)
+			require.Equal(t, tc.want, level.Value)
+		})
+	}
+}
+
 func Test_detectLogLevelFromLogEntryWithCustomLabels(t *testing.T) {
 	ld := newFieldDetector(
 		validationContext{
@@ -416,6 +473,12 @@ func Test_detectLevelFromLogLine(t *testing.T) {
 		{"this is a fatal message", constants.LogLevelFatal},
 		{"this is a info message", constants.LogLevelInfo},
 		{"foo", constants.LogLevelUnknown},
+		{"12:00 TRC started", constants.LogLevelTrace},
+		{"12:00 DBG started", constants.LogLevelDebug},
+		{"12:00 INF started", constants.LogLevelInfo},
+		{"12:00 WRN started", constants.LogLevelWarn},
+		{"12:00 FTL stopped", constants.LogLevelFatal},
+		{"infra dbgx", constants.LogLevelUnknown},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			level := detectLevelFromLogLine(tc.line)
