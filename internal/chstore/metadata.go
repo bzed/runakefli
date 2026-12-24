@@ -2,6 +2,7 @@ package chstore
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -72,11 +73,15 @@ func (q *Querier) Series(ctx context.Context, req *logproto.SeriesRequest) (*log
 			seen[s.ID] = s.Labels
 		}
 	}
+	// Loki's response carries the labels the client wrote: the labels that its
+	// distributor adds when it divides a stream are removed, and the shards of
+	// one stream become one series. __aggregated_metric__ and __pattern__ stay.
 	all := make([]labels.Labels, 0, len(seen))
 	for _, ls := range seen {
-		all = append(all, ls)
+		all = append(all, labels.NewBuilder(ls).Del(constants.TimeShardLabel, constants.StreamShardLabel).Labels())
 	}
-	sort.Slice(all, func(i, j int) bool { return labels.Compare(all[i], all[j]) < 0 })
+	slices.SortFunc(all, labels.Compare)
+	all = slices.CompactFunc(all, labels.Equal)
 	resp := &logproto.SeriesResponse{}
 	for _, ls := range all {
 		var id logproto.SeriesIdentifier

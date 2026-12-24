@@ -12,6 +12,10 @@ changelog (`debian/changelog`) carries the same releases.
 - New `limits_config.max_query_intermediate_series` (Loki's key, experimental, default `0` = no limit) limits the series that a metric query holds during its evaluation. It does not apply to queries that ClickHouse aggregates; see the divergences list.
 - Level detection follows Loki: `trc`, `dbg`, `inf`, `wrn` and `ftl` in a log line set `detected_level`, and the one-letter OTLP severity texts `D`, `I`, `W`, `E` and `C` are normalized to `debug`, `info`, `warn`, `error` and `critical`.
 
+### Fixed
+
+- `/loki/api/v1/series` no longer returns the labels `__stream_shard__` and `__time_shard__`, as in Loki. Series that differ only in these labels are returned once.
+
 ## [1.3.1] - 2026-12-24
 
 Security release: Rúnakefli is built with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix six published advisories. There is no change to configuration or behaviour.

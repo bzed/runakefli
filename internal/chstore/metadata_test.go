@@ -62,3 +62,32 @@ func TestLabel_ServesValuesOfInternalLabels(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"1"}, vals.Values)
 }
+
+// Loki removes the labels that its distributor adds when it divides a stream
+// from the series response. The shards of one stream become one series.
+func TestSeries_HidesShardLabels(t *testing.T) {
+	conn, _ := chtest.New(t)
+	line := []logproto.Entry{{Timestamp: t0, Line: "x"}}
+	seed(t, &chstore.Writer{Conn: conn}, "t1",
+		logproto.Stream{Labels: `{app="a"}`, Entries: line},
+		logproto.Stream{Labels: `{app="a", __stream_shard__="0"}`, Entries: line},
+		logproto.Stream{Labels: `{app="a", __stream_shard__="1", __time_shard__="7"}`, Entries: line},
+		logproto.Stream{Labels: `{app="b", __time_shard__="7", __pattern__="x", __aggregated_metric__="y"}`, Entries: line})
+	q := &chstore.Querier{Conn: conn}
+	res, err := q.Series(user.InjectOrgID(context.Background(), "t1"),
+		&logproto.SeriesRequest{Start: t0.Add(-time.Hour), End: t0.Add(time.Hour)})
+	require.NoError(t, err)
+
+	got := make([]map[string]string, 0, len(res.Series))
+	for _, s := range res.Series {
+		ls := map[string]string{}
+		for _, l := range s.Labels {
+			ls[l.Key] = l.Value
+		}
+		got = append(got, ls)
+	}
+	require.ElementsMatch(t, []map[string]string{
+		{"app": "a"},
+		{"app": "b", "__pattern__": "x", "__aggregated_metric__": "y"},
+	}, got)
+}
