@@ -23,7 +23,7 @@ type Evaluator struct {
 }
 
 // Copyright (c) 2015-2026 Grafana Labs.
-// Copied from grafana/loki@acaa752c pkg/ruler/evaluator_local.go (LocalEvaluator.Eval);
+// Copied from grafana/loki@b1ac93d2 pkg/ruler/evaluator_local.go (LocalEvaluator.Eval);
 // modifications: runs Engine instead of *logql.QueryEngine; the per-evaluation
 // info log line is dropped.
 

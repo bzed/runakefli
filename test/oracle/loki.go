@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const lokiCommit = "acaa752c17c1560eead5a33d04d63ed877d4a6de"
+const lokiCommit = "b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e"
 
 func envOr(k, def string) string {
 	if v := os.Getenv(k); v != "" {

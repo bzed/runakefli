@@ -1,4 +1,4 @@
-// Copied from grafana/loki@acaa752c pkg/distributor/validator_test.go
+// Copied from grafana/loki@b1ac93d2 pkg/distributor/validator_test.go
 // (the tests of the functions in validator.go); modifications: package
 // distcopy; validationContext built with runakefli's copy.
 

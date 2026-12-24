@@ -1,4 +1,4 @@
-LOKI_COMMIT := acaa752c17c1560eead5a33d04d63ed877d4a6de
+LOKI_COMMIT := b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e
 VERSION    ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
 REVISION   ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null)
 BRANCH     ?= $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null)

@@ -23,6 +23,16 @@
 {app="web"} | regexp "status=(?P<st>\d+)" | st="404"
 {app="api"} | trace_id != ""
 {app="web"} | logfmt | drop msg
+# a leading literal anchors |> and !> at the start of the line
+{app="web"} |> "level=error <_>"
+{app="web"} |> "method=GET <_>"
+{app="web"} |> "<_>method=GET <_>"
+{app="web"} !> "method=GET <_>"
+# renamed keys that collide with stream labels or other keys
+{app="web"} | logfmt app="method", app_extracted="status"
+{app="web"} | logfmt method="status"
+{app="api"} | json app="level", app_extracted="status"
+{app="api"} | json | json app="level"
 # metric queries
 range:count_over_time({app="web"}[5m])
 range:sum by (env) (rate({app="web"} |= "error" [1m]))
@@ -44,6 +54,9 @@ range:stddev_over_time({app="web"} | logfmt | unwrap duration(duration) [5m]) by
 range:stdvar_over_time({app="api"} | json | unwrap latency_ms [5m]) by (env)
 range:count_over_time({app="web"}[5m] offset 1ns)
 range:count_over_time({app="web"} | logfmt | msg = ip("10.0.0.0/8") [5m])
+range:min by (pod) (min_over_time({app="web"} | logfmt | unwrap bytes [5m]))
+range:max by (env) (max_over_time({app="api"} | json | unwrap latency_ms [5m]))
+range:last_over_time({app="web"} | logfmt | unwrap bytes [5m]) by (pod)
 range:label_replace(sum by (pod) (count_over_time({app="web"}[5m])), "p", "$1", "pod", "(.*)")
 instant:sum by (app) (count_over_time({env="prod"}[1h]))
 instant:{app="web"} |= "error"

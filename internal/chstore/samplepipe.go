@@ -187,7 +187,7 @@ func (it *sampleIter) work(w int, ex log.SampleExtractor) {
 					se = ex.ForStream(it.byID[r.streamID].Labels)
 					streams[r.streamID] = se
 				}
-				s, ok := se.ProcessString(r.ts.UnixNano(), r.line, labels.FromMap(r.md))
+				s, ok := se.ProcessString(r.ts.UnixNano(), r.line, log.UnsafeLabels{UnsafeData: labels.FromMap(r.md)})
 				if !ok {
 					continue
 				}

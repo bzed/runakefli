@@ -6,6 +6,11 @@ changelog (`debian/changelog`) carries the same releases.
 
 ## [Unreleased]
 
+### Changed
+
+- Pinned Loki commit bumped from `acaa752c` to `b1ac93d2` (2026-12-23). Inherited from Loki: a leading literal in a `|>` or `!>` pattern filter matches only at the start of the line, so `|> "foo <_>"` no longer matches `prefix foo bar`; `start`, `end` and `time` before 1970 or after 2262-01-01 are rejected with 400; a renamed key (`<name>_extracted`) in `json`, `logfmt` and `unpack` no longer replaces a value that is already written, and `unpack` keeps the first of two equal keys; the series limit error no longer suggests `topk()`; the ruler restores alert state with concurrent queries for each tenant.
+- New `limits_config.max_query_intermediate_series` (Loki's key, experimental, default `0` = no limit) limits the series that a metric query holds during its evaluation. It does not apply to queries that ClickHouse aggregates; see the divergences list.
+
 ## [1.3.1] - 2026-12-24
 
 Security release: Rúnakefli is built with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix six published advisories. There is no change to configuration or behaviour.

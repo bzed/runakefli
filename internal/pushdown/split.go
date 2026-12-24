@@ -34,7 +34,7 @@ type SplitMetrics struct{ partitions prometheus.Histogram }
 
 // NewSplitMetrics registers loki_query_frontend_partitions on r.
 //
-// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de pkg/querier/queryrange/split_by_interval.go;
+// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e pkg/querier/queryrange/split_by_interval.go;
 // modifications: type and field names, registered by the caller's registerer.
 func NewSplitMetrics(r prometheus.Registerer) *SplitMetrics {
 	return &SplitMetrics{
@@ -75,7 +75,7 @@ type splitQuery struct {
 // seriesLimitPartialResultsWarning returns the warning of a query that returns partial results
 // because it reached the series limit.
 //
-// Copied from grafana/loki@acaa752c17c1560eead5a33d04d63ed877d4a6de pkg/logql/engine.go; modifications: none.
+// Copied from grafana/loki@b1ac93d21c955ce8e88ad54ab9b1a8a79f94487e pkg/logql/engine.go; modifications: none.
 func seriesLimitPartialResultsWarning(maxSeries int) string {
 	return fmt.Sprintf("maximum number of series (%d) reached for a single query; returning partial results", maxSeries)
 }
